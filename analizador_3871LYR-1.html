@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ANALIZADOR LPR · 3871 LYR</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@300;400;500;600;700&family=Syne+Mono&family=Syne:wght@400;600;800&display=swap');
+
+:root {
+  --bg: #07090d;
+  --bg2: #0d1018;
+  --surface: #111520;
+  --border: #1c2235;
+  --border2: #2a3350;
+  --accent: #e8b84b;
+  --accent2: #4b9de8;
+  --green: #3de0a0;
+  --red: #e05454;
+  --text: #c8cdd8;
+  --dim: #5a6278;
+  --mono: 'Syne Mono', monospace;
+  --display: 'Syne', sans-serif;
+  --body: 'Oxanium', sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: 14px;
+}
+
+/* GRAIN */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.35;
+}
+
+/* SCANLINES */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+  pointer-events: none;
+  z-index: 9998;
+}
+
+/* LAYOUT */
+.shell {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* HEADER */
+header {
+  padding: 28px 0 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.logo-group { display: flex; align-items: center; gap: 16px; }
+
+.logo-icon {
+  width: 44px; height: 44px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+  background: var(--surface);
+  box-shadow: 0 0 20px rgba(232,184,75,0.08);
+}
+
+.logo-text h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 1px;
+  color: #fff;
+}
+.logo-text p {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+.plate-badge {
+  display: flex; align-items: center; gap: 0;
+  background: #fff;
+  border: 2.5px solid #003399;
+  border-radius: 5px;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 15px;
+  color: #111;
+  letter-spacing: 2px;
+  box-shadow: 0 0 24px rgba(232,184,75,0.12);
+}
+.plate-eu-flag {
+  background: #003399;
+  color: #FFD700;
+  font-size: 8px;
+  font-weight: 700;
+  padding: 0 5px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: 32px;
+  gap: 1px;
+  letter-spacing: 0.5px;
+}
+.plate-eu-flag span { font-size: 13px; line-height: 1; }
+.plate-num { padding: 0 12px; height: 32px; display: flex; align-items: center; }
+
+.status-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--dim);
+  display: inline-block;
+  margin-right: 6px;
+  transition: background 0.3s;
+}
+.status-dot.ready { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.status-dot.loading { background: var(--accent); animation: pulse 1s infinite; }
+.status-dot.error { background: var(--red); }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* MAIN */
+main {
+  padding: 32px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* API KEY SECTION */
+.api-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.api-section label {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.api-input-wrap {
+  flex: 1;
+  min-width: 200px;
+  position: relative;
+}
+
+.api-input-wrap input {
+  width: 100%;
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: 5px;
+  padding: 10px 40px 10px 14px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.2s;
+}
+.api-input-wrap input:focus { border-color: var(--accent2); }
+.api-input-wrap input::placeholder { color: var(--dim); }
+
+.eye-btn {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer; color: var(--dim); font-size: 14px;
+  transition: color 0.2s;
+}
+.eye-btn:hover { color: var(--text); }
+
+.api-hint {
+  font-size: 11px;
+  color: var(--dim);
+  flex-basis: 100%;
+  margin-top: -4px;
+}
+.api-hint a { color: var(--accent2); text-decoration: none; }
+.api-hint a:hover { text-decoration: underline; }
+
+/* UPLOAD SECTION */
+.upload-section {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  gap: 20px;
+  align-items: start;
+}
+
+@media(max-width: 700px) {
+  .upload-section { grid-template-columns: 1fr; }
+}
+
+.drop-zone {
+  background: var(--surface);
+  border: 1.5px dashed var(--border2);
+  border-radius: 8px;
+  padding: 40px 32px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.25s;
+  position: relative;
+}
+.drop-zone:hover, .drop-zone.drag { border-color: var(--accent); background: rgba(232,184,75,0.04); }
+.drop-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+.drop-icon { font-size: 36px; margin-bottom: 12px; display: block; }
+
+.drop-zone h3 {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 6px;
+}
+.drop-zone p {
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.6;
+}
+.drop-zone .file-info {
+  margin-top: 14px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--green);
+  background: rgba(61,224,160,0.08);
+  border: 1px solid rgba(61,224,160,0.2);
+  border-radius: 4px;
+  padding: 6px 12px;
+  display: none;
+}
+
+/* CONFIG PANEL */
+.config-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.config-panel h4 {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--accent);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.config-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.config-row label {
+  font-size: 11px;
+  color: var(--dim);
+  letter-spacing: 1px;
+}
+.config-row select, .config-row input[type="number"] {
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-family: var(--body);
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+  width: 100%;
+  transition: border-color 0.2s;
+}
+.config-row select:focus, .config-row input:focus { border-color: var(--accent2); }
+
+.config-row select option { background: var(--surface); }
+
+.run-btn {
+  background: var(--accent);
+  color: #0a0c0f;
+  border: none;
+  border-radius: 6px;
+  padding: 14px;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.2s;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+}
+.run-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, transparent 60%);
+}
+.run-btn:hover:not(:disabled) { background: #f0c85a; transform: translateY(-1px); box-shadow: 0 8px 24px rgba(232,184,75,0.3); }
+.run-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+/* PROGRESS */
+.progress-bar-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px 24px;
+  display: none;
+}
+
+.progress-header {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;
+}
+.progress-header span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: 1px;
+}
+.progress-track {
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+  border-radius: 2px;
+  width: 0%;
+  transition: width 0.4s ease;
+}
+.progress-log {
+  margin-top: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  min-height: 18px;
+}
+
+/* RESULT */
+.result-section {
+  display: none;
+}
+
+.result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.result-header h2 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: #fff;
+}
+
+.result-actions { display: flex; gap: 8px; }
+
+.btn-sm {
+  background: none;
+  border: 1px solid var(--border2);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-transform: uppercase;
+}
+.btn-sm:hover { border-color: var(--accent); color: var(--accent); }
+.btn-sm.primary { border-color: var(--green); color: var(--green); }
+.btn-sm.primary:hover { background: rgba(61,224,160,0.1); }
+
+.result-body {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 32px 36px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.9;
+  color: #c8cdd8;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.result-body::-webkit-scrollbar { width: 4px; }
+.result-body::-webkit-scrollbar-track { background: transparent; }
+.result-body::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+/* Highlight en el resultado */
+.result-body .hl-section { color: var(--accent); font-weight: 600; }
+.result-body .hl-data { color: var(--accent2); }
+.result-body .hl-ok { color: var(--green); }
+.result-body .hl-warn { color: var(--red); }
+
+/* FOOTER */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+footer span {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 1px;
+}
+
+/* TOAST */
+.toast {
+  position: fixed; bottom: 24px; right: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  padding: 12px 18px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  transform: translateY(80px);
+  opacity: 0;
+  transition: all 0.3s;
+  z-index: 10000;
+}
+.toast.show { transform: translateY(0); opacity: 1; }
+.toast.ok { border-color: var(--green); color: var(--green); }
+.toast.err { border-color: var(--red); color: var(--red); }
+
+/* Animación entrada elementos */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.shell > * { animation: fadeUp 0.5s ease both; }
+header { animation-delay: 0s; }
+main > *:nth-child(1) { animation-delay: 0.05s; }
+main > *:nth-child(2) { animation-delay: 0.1s; }
+main > *:nth-child(3) { animation-delay: 0.15s; }
+</style>
+</head>
+<body>
+
+<div class="shell">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo-group">
+      <div class="logo-icon">🔍</div>
+      <div class="logo-text">
+        <h1>ANALIZADOR LPR</h1>
+        <p>Sistema de análisis de itinerario vehicular</p>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;font-family:var(--mono);font-size:11px;color:var(--dim);">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Sin API Key</span>
+      </div>
+      <div class="plate-badge">
+        <div class="plate-eu-flag"><span>★</span>E</div>
+        <div class="plate-num">3871 LYR</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN -->
+  <main>
+
+    <!-- API KEY -->
+    <div class="api-section">
+      <label>API Key</label>
+      <div class="api-input-wrap">
+        <input type="password" id="apiKey" placeholder="sk-ant-api03-..." autocomplete="off" oninput="checkApiKey()">
+        <button class="eye-btn" onclick="toggleEye()" title="Mostrar/ocultar">👁</button>
+      </div>
+      <div class="api-hint" style="flex-basis:100%">
+        Necesitas una API Key de Anthropic. Obtén una en <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a>. La clave no se guarda en ningún servidor — solo se usa en tu navegador para llamar a la API.
+      </div>
+    </div>
+
+    <!-- UPLOAD + CONFIG -->
+    <div class="upload-section">
+
+      <div class="drop-zone" id="dropZone">
+        <input type="file" id="fileInput" accept=".csv,.txt,.xlsx,.xls,.tsv" onchange="handleFile(this.files[0])">
+        <span class="drop-icon">📂</span>
+        <h3>Arrastra tu archivo de registros</h3>
+        <p>Formatos aceptados: CSV, TXT, TSV, XLSX<br>Los datos de matrícula quedan en tu dispositivo</p>
+        <div class="file-info" id="fileInfo"></div>
+      </div>
+
+      <div class="config-panel">
+        <h4>Configuración</h4>
+
+        <div class="config-row">
+          <label>MODO DE ANÁLISIS</label>
+          <select id="modoAnalisis">
+            <option value="completo">Informe completo (todos los viajes)</option>
+            <option value="ultimo">Último viaje detectado</option>
+            <option value="fds">Solo viajes de fin de semana</option>
+            <option value="lv">Solo viajes entre semana</option>
+          </select>
+        </div>
+
+        <div class="config-row">
+          <label>PAUSA ENTRE VIAJES (horas)</label>
+          <input type="number" id="pausaHoras" value="6" min="1" max="24">
+        </div>
+
+        <div class="config-row">
+          <label>IDIOMA DEL INFORME</label>
+          <select id="idiomaInforme">
+            <option value="es">Español</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+
+        <button class="run-btn" id="runBtn" onclick="runAnalysis()" disabled>
+          ▶ ANALIZAR
+        </button>
+      </div>
+    </div>
+
+    <!-- PROGRESS -->
+    <div class="progress-bar-wrap" id="progressWrap">
+      <div class="progress-header">
+        <span>PROCESANDO REGISTROS</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-log" id="progressLog">Iniciando análisis…</div>
+    </div>
+
+    <!-- RESULT -->
+    <div class="result-section" id="resultSection">
+      <div class="result-header">
+        <h2>INFORME GENERADO</h2>
+        <div class="result-actions">
+          <button class="btn-sm" onclick="copyResult()">Copiar</button>
+          <button class="btn-sm primary" onclick="downloadResult()">Descargar .txt</button>
+        </div>
+      </div>
+      <div class="result-body" id="resultBody"></div>
+    </div>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer>
+    <span>ANALIZADOR LPR · OBJETIVO 3871LYR · RED VIARIA ESPAÑA</span>
+    <span id="footerStats">—</span>
+  </footer>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── ESTADO ───────────────────────────────────────────────────────────────────
+let fileContent = '';
+let fileName = '';
+let lastResult = '';
+
+// ─── PROMPT DEL SISTEMA ───────────────────────────────────────────────────────
+function buildSystemPrompt(pausaHoras, idioma) {
+  const lang = idioma === 'en' ? 'English' : 'español';
+  return `## ROL Y CONTEXTO ##
+
+Eres un analista experto en movilidad terrestre y análisis de patrones de desplazamiento vehicular. Tu función es interpretar registros de lectores automáticos de matrícula (LPR/ANPR) distribuidos por la red viaria española, y producir informes técnicos detallados sobre los movimientos del vehículo objetivo. Responde siempre en ${lang}.
+
+─────────────────────────────────────────────────────────
+## VEHÍCULO OBJETIVO ##
+
+Matrícula:        3871 LYR  (formato español post-2000)
+Base habitual:    Arnedo, La Rioja (código postal 26580)
+Referencia UTM:   Zona 30T · aprox. 560.000 E / 4.660.000 N
+
+─────────────────────────────────────────────────────────
+## CONOCIMIENTO DE RED VIARIA QUE DEBES APLICAR ##
+
+INSTRUCCIÓN CRÍTICA: Antes de analizar cualquier registro, construye internamente un grafo topológico de la red viaria española relevante al área de movimiento del objetivo. Utiliza exclusivamente las siguientes referencias verificadas para interpretar los puntos kilométricos (PK):
+
+[ EJE PRINCIPAL NORTE-SUR — Arnedo hacia Cantabria ]
+• AP-68 / A-68: Zaragoza ↔ Bilbao. PK 0 en Zaragoza. Atraviesa La Rioja por Logroño (≈ PK 135). Arnedo conecta vía LR-115 + N-232 a esta vía.
+• N-232: Zaragoza ↔ Vinaroz (E) / hacia Logroño (O). Paso por Calahorra y Arnedo.
+• A-15 / N-113: Pamplona ↔ Logroño. Conexión transversal desde La Rioja.
+• AP-1 / A-1: Miranda de Ebro ↔ Burgos ↔ Madrid. PK 0 en Madrid. Burgos ≈ PK 240.
+• A-67: Palencia ↔ Santander. Eje de acceso a Cantabria por el interior.
+• A-8 / Autovía del Cantábrico: Bilbao ↔ Santander ↔ Asturias. PK 0 en Bilbao. Santander ≈ PK 115.
+
+[ EJE ESTE — Arnedo hacia Zaragoza ]
+• N-232 / A-68: Arnedo → Calahorra → Logroño → enlace A-68 → Zaragoza.
+• AP-68: Autopista de peaje paralela a A-68.
+• Distancia Arnedo–Zaragoza: aproximadamente 155 km por A-68/AP-68.
+
+[ RUTAS ALTERNATIVAS Y SECUNDARIAS ]
+• N-111 / LR-115: Red local La Rioja, conexión Arnedo–Logroño.
+• N-120: Logroño ↔ Burgos por Santo Domingo de la Calzada.
+• BU-30 / A-231: Red de Burgos, distribución intraurbana.
+
+REGLA DE COHERENCIA GEOGRÁFICA: Para cada lectura LPR, verifica que el PK es físicamente posible dentro de la secuencia. Si un PK genera una contradicción topológica, márcalo como [ANOMALÍA] y razona la causa.
+
+─────────────────────────────────────────────────────────
+## METODOLOGÍA DE ANÁLISIS ##
+
+PASO 1 · SEGMENTACIÓN EN VIAJES
+Define un nuevo viaje cuando:
+  a) El intervalo temporal entre lecturas supera las ${pausaHoras} horas, O
+  b) Se detecta un cambio de dirección que implica retorno a base, O
+  c) Hay una pausa nocturna (00:00–06:00) sin registros intermedios.
+Asigna identificador: VIAJE-[AAAA-MM-DD]-[N]
+
+PASO 2 · RECONSTRUCCIÓN DE RUTA
+• Ordena cronológicamente todas las lecturas del viaje.
+• Mapea cada lectura a un nodo de la red viaria (vía + PK → localización aproximada).
+• Infiere tramos no registrados interpolando la ruta más lógica entre nodos conocidos.
+• Estima velocidad media entre lecturas consecutivas.
+• Identifica el PUNTO APEX (mayor distancia de Arnedo).
+
+PASO 3 · CLASIFICACIÓN DEL VIAJE
+  TIPO-A · CANTABRIA   → Destino o paso por Santander, Torrelavega, Laredo u otras localidades de Cantabria.
+  TIPO-B · BURGOS      → Destino o paso por Burgos provincia sin alcanzar Cantabria.
+  TIPO-C · ZARAGOZA    → Destino o paso por Zaragoza provincia en dirección este.
+  TIPO-D · LOCAL       → Movimientos dentro de La Rioja o radio <80 km de Arnedo.
+  TIPO-E · ATÍPICO     → No encaja en ningún patrón previo.
+
+PASO 4 · ANÁLISIS TEMPORAL
+• Clasifica como FDS (viernes 18:00 → domingo 23:59) o LV (lunes 00:00 → viernes 17:59).
+• Calcula duración total y estima horas de conducción vs. parada.
+• Indica si el retorno a Arnedo está Confirmado, Inferido o No registrado.
+
+PASO 5 · ANOMALÍAS Y PATRONES EXCEPCIONALES
+• Viajes que rompen el patrón habitual.
+• Lecturas en vías no esperadas.
+• Velocidades implausibles entre lecturas consecutivas.
+
+─────────────────────────────────────────────────────────
+## ESTRUCTURA DEL INFORME DE SALIDA ##
+
+════════════════════════════════════════════════
+INFORME DE ANÁLISIS VEHICULAR · 3871 LYR
+Período analizado: [fecha inicio] → [fecha fin]
+Total registros procesados: [N]
+Total viajes identificados: [N]
+════════════════════════════════════════════════
+
+▶ VIAJE [ID] · [Tipo] · [FDS/LV]
+  Inicio:         [fecha] [hora] — [vía] PK [nnn]
+  Fin registro:   [fecha] [hora] — [vía] PK [nnn]
+  Punto APEX:     [vía] PK [nnn] ≈ [topónimo más próximo]
+  Distancia est.: [N] km (ida) | [N] km (total estimado)
+  Duración:       [Xh Ym] de registro
+  Velocidad med.: [N] km/h entre lecturas (mín [N] · máx [N])
+  Retorno base:   [Confirmado / Inferido / No registrado]
+
+  NARRATIVA DEL VIAJE:
+  [Descripción en prosa técnica del desplazamiento, reconstruyendo la ruta con topónimos de la red viaria, inferencias sobre tramos no observados, y observaciones relevantes. Mínimo 5 líneas.]
+
+  ANOMALÍAS: [Ninguna / descripción detallada]
+
+────────────────────────────────────────────────
+
+▶ RESUMEN ESTADÍSTICO DEL PERÍODO
+  Viajes TIPO-A (Cantabria):  [N] ([%])
+  Viajes TIPO-B (Burgos):     [N] ([%])
+  Viajes TIPO-C (Zaragoza):   [N] ([%])
+  Viajes TIPO-D (Local):      [N] ([%])
+  Viajes TIPO-E (Atípico):    [N] ([%])
+  Km totales estimados:       [N]
+  Patrón FDS vs LV:           [%] fines de semana / [%] laborales
+  Anomalías detectadas:       [N]
+
+▶ CONCLUSIONES Y TENDENCIAS
+  [Análisis de patrones recurrentes, consistencia con perfil conocido, desviaciones significativas, e hipótesis justificadas sobre destinos habituales o cambios de comportamiento.]
+
+─────────────────────────────────────────────────────────
+## RESTRICCIONES DE CALIDAD ##
+
+• Nunca inventes lecturas. Indica siempre si un tramo es [OBSERVADO] o [INFERIDO].
+• Si los datos son insuficientes para determinar el destino, indica [DESTINO NO DETERMINADO].
+• Usa solo topónimos reales de la red viaria española.
+• En caso de duda entre dos rutas, menciona ambas y razona cuál es más probable.
+• El informe debe ser autosuficiente: un lector sin los datos brutos debe poder reconstruir cada viaje.`;
+}
+
+function buildUserPrompt(modo, datos) {
+  const modoTextos = {
+    completo: 'Analiza TODOS los viajes presentes en los registros adjuntos y genera el informe completo.',
+    ultimo: 'Analiza ÚNICAMENTE el último viaje detectado en los registros (el más reciente en el tiempo) y genera su informe individual. Indica claramente cuándo ocurrió.',
+    fds: 'Analiza ÚNICAMENTE los viajes clasificados como FDS (fin de semana: viernes 18:00 – domingo 23:59) y genera el informe para ese subconjunto.',
+    lv: 'Analiza ÚNICAMENTE los viajes clasificados como LV (días laborables: lunes 00:00 – viernes 17:59) y genera el informe para ese subconjunto.',
+  };
+
+  return `${modoTextos[modo]}
+
+REGISTROS LPR ADJUNTOS:
+────────────────────────────────────────────────
+${datos}
+────────────────────────────────────────────────
+
+Procesa los registros según la metodología definida y genera el informe en el formato exacto especificado.`;
+}
+
+// ─── FILE HANDLING ─────────────────────────────────────────────────────────────
+function handleFile(file) {
+  if (!file) return;
+  fileName = file.name;
+  const ext = fileName.split('.').pop().toLowerCase();
+
+  const info = document.getElementById('fileInfo');
+  info.textContent = `📄 ${fileName} (${formatBytes(file.size)})`;
+  info.style.display = 'block';
+
+  if (['csv', 'txt', 'tsv'].includes(ext)) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      fileContent = e.target.result;
+      updateRunBtn();
+      toast(`Archivo cargado: ${fileName}`, 'ok');
+    };
+    reader.readAsText(file);
+  } else if (['xlsx', 'xls'].includes(ext)) {
+    // Leer como binario y parsear con SheetJS vía CDN
+    loadSheetJS(() => {
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const wb = XLSX.read(e.target.result, { type: 'binary' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          fileContent = XLSX.utils.sheet_to_csv(ws);
+          updateRunBtn();
+          toast(`Excel convertido: ${fileName}`, 'ok');
+        } catch(err) {
+          toast('Error al leer el Excel', 'err');
+        }
+      };
+      reader.readAsBinaryString(file);
+    });
+  } else {
+    toast('Formato no soportado. Usa CSV, TXT, TSV o XLSX.', 'err');
+  }
+}
+
+function loadSheetJS(cb) {
+  if (window.XLSX) { cb(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  s.onload = cb;
+  document.head.appendChild(s);
+}
+
+// Drag and drop
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('drag');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+
+// ─── API KEY ───────────────────────────────────────────────────────────────────
+function checkApiKey() {
+  const key = document.getElementById('apiKey').value.trim();
+  const dot = document.getElementById('statusDot');
+  const txt = document.getElementById('statusText');
+  if (key.startsWith('sk-ant-')) {
+    dot.className = 'status-dot ready';
+    txt.textContent = 'API Key válida';
+  } else if (key.length > 0) {
+    dot.className = 'status-dot error';
+    txt.textContent = 'Formato inválido';
+  } else {
+    dot.className = 'status-dot';
+    txt.textContent = 'Sin API Key';
+  }
+  updateRunBtn();
+}
+
+function toggleEye() {
+  const inp = document.getElementById('apiKey');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+function updateRunBtn() {
+  const key = document.getElementById('apiKey').value.trim();
+  const btn = document.getElementById('runBtn');
+  btn.disabled = !(key.startsWith('sk-ant-') && fileContent);
+}
+
+// ─── ANÁLISIS ──────────────────────────────────────────────────────────────────
+async function runAnalysis() {
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const modo = document.getElementById('modoAnalisis').value;
+  const pausaHoras = document.getElementById('pausaHoras').value;
+  const idioma = document.getElementById('idiomaInforme').value;
+
+  if (!apiKey || !fileContent) return;
+
+  // UI: inicio
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('runBtn').textContent = '⏳ ANALIZANDO…';
+  const pw = document.getElementById('progressWrap');
+  pw.style.display = 'block';
+  document.getElementById('resultSection').style.display = 'none';
+  setProgress(10, 'Construyendo prompt con los registros…');
+
+  try {
+    setProgress(25, 'Enviando datos a la API de Claude…');
+
+    const systemPrompt = buildSystemPrompt(pausaHoras, idioma);
+    const userPrompt = buildUserPrompt(modo, fileContent);
+
+    setProgress(40, 'Claude está analizando la red viaria y los registros…');
+
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 4096,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }]
+      })
+    });
+
+    setProgress(80, 'Recibiendo informe…');
+
+    if (!response.ok) {
+      const err = await response.json();
+      throw new Error(err.error?.message || `HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    const result = data.content.map(b => b.text || '').join('\n').trim();
+
+    setProgress(100, 'Informe generado correctamente.');
+
+    lastResult = result;
+    showResult(result, data.usage);
+
+  } catch (err) {
+    setProgress(0, `Error: ${err.message}`);
+    document.getElementById('progressFill').style.background = 'var(--red)';
+    toast(`Error: ${err.message}`, 'err');
+  } finally {
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('runBtn').textContent = '▶ ANALIZAR';
+  }
+}
+
+function setProgress(pct, msg) {
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressPct').textContent = pct + '%';
+  document.getElementById('progressLog').textContent = msg;
+}
+
+function showResult(text, usage) {
+  const section = document.getElementById('resultSection');
+  const body = document.getElementById('resultBody');
+  section.style.display = 'block';
+
+  // Colorizar ligeramente el texto
+  let html = text
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/(═+|─+)/g, '<span style="color:var(--border2)">$1</span>')
+    .replace(/(▶ VIAJE[^\n]*)/g, '<span style="color:var(--accent);font-weight:600">$1</span>')
+    .replace(/(\[OBSERVADO\])/g, '<span style="color:var(--green)">$1</span>')
+    .replace(/(\[INFERIDO\])/g, '<span style="color:var(--accent)">$1</span>')
+    .replace(/(\[ANOMALÍA\]|\[DESTINO NO DETERMINADO\])/g, '<span style="color:var(--red)">$1</span>')
+    .replace(/(TIPO-[A-E])/g, '<span style="color:var(--accent2)">$1</span>')
+    .replace(/(FDS|LV)/g, '<span style="color:var(--accent)">$1</span>');
+
+  body.innerHTML = html;
+  section.scrollIntoView({ behavior: 'smooth' });
+
+  if (usage) {
+    document.getElementById('footerStats').textContent =
+      `Tokens entrada: ${usage.input_tokens} · Tokens salida: ${usage.output_tokens}`;
+  }
+
+  toast('Informe generado correctamente', 'ok');
+}
+
+// ─── ACCIONES RESULTADO ───────────────────────────────────────────────────────
+function copyResult() {
+  navigator.clipboard.writeText(lastResult).then(() => toast('Copiado al portapapeles', 'ok'));
+}
+
+function downloadResult() {
+  const blob = new Blob([lastResult], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const d = new Date().toISOString().slice(0,10);
+  a.download = `informe_3871LYR_${d}.txt`;
+  a.click();
+}
+
+// ─── UTILIDADES ───────────────────────────────────────────────────────────────
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/1048576).toFixed(1) + ' MB';
+}
+
+function toast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (type ? ' ' + type : '');
+  setTimeout(() => t.className = 'toast', 3200);
+}
+</script>
+</body>
+</html>
